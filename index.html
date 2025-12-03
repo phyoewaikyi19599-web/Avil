@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>PitchReady — MVP (Player Availability)</title>
+  <meta name="description" content="MVP: player availability, event creation, confirmations, simple lineup generator" />
+  <style>
+    :root{--bg:#f6fbff;--card:#fff;--accent:#0b78a1;--muted:#586370;--success:#2e7d32;--danger:#c8102e;--radius:12px}
+    *{box-sizing:border-box}
+    body{font-family:Inter,system-ui,Segoe UI,Roboto,Arial; margin:0;background:var(--bg);color:#0b1a26;padding:20px}
+    .wrap{max-width:980px;margin:0 auto}
+    header{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+    .logo{width:56px;height:56px;border-radius:10px;background:linear-gradient(135deg,var(--accent),#6b21a8);display:flex;align-items:center;justify-content:center;color:white;font-weight:700}
+    h1{font-size:20px;margin:0}
+    p.lead{margin:2px 0 0;color:var(--muted);font-size:14px}
+
+    .grid{display:grid;grid-template-columns:1fr 340px;gap:18px}
+    @media(max-width:980px){.grid{grid-template-columns:1fr}}
+
+    .card{background:var(--card);border-radius:var(--radius);padding:14px;box-shadow:0 8px 20px rgba(12,18,20,0.06);border:1px solid rgba(10,20,30,0.03)}
+    .section-title{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+
+    label{display:block;font-size:13px;margin-top:8px;color:var(--muted)}
+    input[type=text], input[type=datetime-local], select{width:100%;padding:10px;border-radius:8px;border:1px solid #e4eef6;background:#fbfeff}
+    button{cursor:pointer;border:0;padding:10px 12px;border-radius:9px}
+    .btn-primary{background:var(--accent);color:white}
+    .btn-ghost{background:transparent;border:1px solid #e6eef6}
+
+    /* events list */
+    .events{display:flex;flex-direction:column;gap:10px}
+    .event-row{display:flex;gap:12px;align-items:center}
+    .event-thumb{width:68px;height:48px;border-radius:8px;background:#eef9ff;display:flex;align-items:center;justify-content:center;color:var(--accent);font-weight:700}
+    .meta{flex:1}
+    .tiny{font-size:12px;color:var(--muted)}
+
+    /* roster */
+    .roster{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+    .player{display:flex;align-items:center;justify-content:space-between;padding:8px;border-radius:8px;background:#fbfeff;border:1px solid #eef6fb}
+
+    /* availability buttons */
+    .avail-buttons{display:flex;gap:6px}
+    .avail{padding:6px 8px;border-radius:8px;font-size:13px}
+    .y{background:#e6ffef;border:1px solid var(--success);color:var(--success)}
+    .m{background:#fff7e6;border:1px solid #ffb74d;color:#ad5600}
+    .n{background:#ffeef0;border:1px solid var(--danger);color:var(--danger)}
+
+    .stats{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+    .stat{background:#f6fbff;padding:8px;border-radius:8px;border:1px solid #e6f3fa;font-size:13px}
+
+    .lineup{margin-top:10px}
+    pre{background:#0b1a26;color:#e6f6ff;padding:12px;border-radius:8px;overflow:auto}
+
+    footer{margin-top:18px;color:var(--muted);font-size:13px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="logo">PR</div>
+      <div>
+        <h1>PitchReady — MVP</h1>
+        <p class="lead">Create events, capture player availability, and auto-generate a basic lineup.</p>
+      </div>
+    </header>
+
+    <div class="grid">
+      <main>
+        <section class="card">
+          <div class="section-title">
+            <strong>New Event</strong>
+          </div>
+          <div>
+            <label for="evt-title">Event title</label>
+            <input id="evt-title" type="text" placeholder="e.g. Training — Tue 7pm" />
+            <label for="evt-datetime">Date & time</label>
+            <input id="evt-datetime" type="datetime-local" />
+            <label for="evt-notes">Notes (optional)</label>
+            <input id="evt-notes" type="text" placeholder="Venue, kit colour, contact" />
+            <div style="display:flex;gap:8px;margin-top:10px">
+              <button id="createEvent" class="btn-primary">Create Event</button>
+              <button id="clearEvents" class="btn-ghost">Clear Events</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card" style="margin-top:14px">
+          <div class="section-title"><strong>Upcoming Events</strong></div>
+          <div id="events" class="events" aria-live="polite"></div>
+        </section>
+
+        <section class="card" style="margin-top:14px">
+          <div class="section-title"><strong>Lineup Generator</strong><small class="tiny">(auto pick available players)</small></div>
+          <div class="tiny">Select an event, then generate a lineup from players who confirmed YES.</div>
+          <div style="display:flex;gap:8px;margin-top:8px">
+            <select id="selectEventForLineup"></select>
+            <select id="formation">
+              <option value="4-4-2">4-4-2</option>
+              <option value="4-3-3">4-3-3</option>
+              <option value="3-5-2">3-5-2</option>
+            </select>
+            <button id="generateLineup" class="btn-primary">Generate</button>
+          </div>
+          <div class="lineup">
+            <div class="stats" id="lineupStats"></div>
+            <pre id="lineupOutput">No lineup generated</pre>
+          </div>
+        </section>
+      </main>
+
+      <aside>
+        <div class="card">
+          <div class="section-title"><strong>Team Roster</strong></div>
+          <div style="display:flex;gap:8px">
+            <input id="playerName" type="text" placeholder="Add player name" />
+            <button id="addPlayer" class="btn-primary">Add</button>
+          </div>
+          <div id="roster" class="roster" style="margin-top:10px"></div>
+          <div style="display:flex;gap:8px;margin-top:10px">
+            <button id="exportCSV" class="btn-ghost">Export CSV</button>
+            <button id="resetRoster" class="btn-ghost">Reset roster</button>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:14px">
+          <div class="section-title"><strong>Selected Event — Availability</strong></div>
+          <div class="tiny">Choose an event to let players mark their availability.</div>
+          <div style="margin-top:8px;display:flex;gap:8px">
+            <select id="selectEvent" style="flex:1"></select>
+            <button id="refreshAvail" class="btn-ghost">Refresh</button>
+          </div>
+          <div class="stats" id="availabilityStats" style="margin-top:8px"></div>
+          <div id="availabilityList" style="margin-top:10px"></div>
+        </div>
+      </aside>
+    </div>
+
+    <footer>Tip: This MVP stores data in your browser (localStorage). Use Export CSV to share rosters.</footer>
+  </div>
+
+  <script>
+    // Simple MVC-like structure with localStorage persistence
+    const LS_KEYS = {ROSTER:'pr_roster_v1', EVENTS:'pr_events_v1', AVAIL:'pr_avail_v1'};
+
+    // Utilities
+    const $ = (id)=>document.getElementById(id);
+    const uid = ()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+
+    // Load/Save helpers
+    const save = (k,v)=>localStorage.setItem(k,JSON.stringify(v));
+    const load = (k,def)=>{try{const d=localStorage.getItem(k);return d?JSON.parse(d):def}catch(e){return def}};
+
+    // Initial state
+    let roster = load(LS_KEYS.ROSTER,[]);
+    let events = load(LS_KEYS.EVENTS,[]);
+    // availability: { eventId: {playerId: 'yes'|'no'|'maybe'} }
+    let availability = load(LS_KEYS.AVAIL,{});
+
+    // DOM elements
+    const rosterEl = $('roster');
+    const eventsEl = $('events');
+    const selectEvent = $('selectEvent');
+    const selectEventForLineup = $('selectEventForLineup');
+    const availabilityList = $('availabilityList');
+    const availabilityStats = $('availabilityStats');
+    const lineupOutput = $('lineupOutput');
+    const lineupStats = $('lineupStats');
+
+    // Roster functions
+    function renderRoster(){
+      rosterEl.innerHTML='';
+      if(!roster.length) rosterEl.innerHTML='<div class="tiny" style="grid-column:1/-1;color:var(--muted)">No players yet. Add names above.</div>';
+      roster.forEach(p=>{
+        const d = document.createElement('div'); d.className='player'; d.dataset.id=p.id;
+        d.innerHTML = `<div style="display:flex;gap:8px;align-items:center"><strong>${escapeHtml(p.name)}</strong></div>
+                       <div style="display:flex;gap:6px;align-items:center">
+                          <button class="avail y" data-act="yes" title="Mark YES">Y</button>
+                          <button class="avail m" data-act="maybe" title="Mark MAYBE">M</button>
+                          <button class="avail n" data-act="no" title="Mark NO">N</button>
+                          <button class="btn-ghost" data-act="remove">✕</button>
+                       </div>`;
+        // attach listeners
+        d.querySelector('[data-act="remove"]').addEventListener('click',()=>{removePlayer(p.id)});
+        d.querySelectorAll('.avail').forEach(b=>b.addEventListener('click',()=>handleQuickAvailability(p.id,b.dataset.act)));
+        rosterEl.appendChild(d);
+      });
+    }
+
+    function addPlayer(name){
+      if(!name || !name.trim()) return alert('Enter player name');
+      roster.push({id:uid(),name:name.trim()}); save(LS_KEYS.ROSTER,roster); renderRoster(); renderAvailability();
+    }
+    function removePlayer(id){ roster=roster.filter(p=>p.id!==id); save(LS_KEYS.ROSTER,roster); // remove from availability
+      for(const eId in availability){ if(availability[eId] && availability[eId][id]) delete availability[eId][id]; }
+      save(LS_KEYS.AVAIL,availability); renderRoster(); renderAvailability(); renderEvents(); }
+    function resetRoster(){ if(!confirm('Reset roster? This will remove all players.')) return; roster=[]; save(LS_KEYS.ROSTER,roster); // clear avail
+      availability={}; save(LS_KEYS.AVAIL,availability); renderRoster(); renderAvailability(); renderEvents(); }
+
+    // Events
+    function createEvent(title,datetime,notes){
+      if(!title || !datetime) return alert('Please provide title and date/time');
+      const ev = {id:uid(),title,datetime,notes,created:Date.now()}; events.unshift(ev); save(LS_KEYS.EVENTS,events);
+      renderEvents(); renderEventSelectors();
+    }
+    function clearEvents(){ if(!confirm('Clear all events?')) return; events=[]; availability={}; save(LS_KEYS.EVENTS,events); save(LS_KEYS.AVAIL,availability); renderEvents(); renderEventSelectors(); renderAvailability(); }
+
+    function renderEvents(){ eventsEl.innerHTML='';
+      if(!events.length) eventsEl.innerHTML='<div class="tiny" style="color:var(--muted)">No upcoming events.</div>';
+      events.forEach(ev=>{
+        const div=document.createElement('div'); div.className='event-row';
+        const dt = new Date(ev.datetime);
+        div.innerHTML = `<div class="event-thumb">${dt.toLocaleDateString()}</div>
+                         <div class="meta"><strong>${escapeHtml(ev.title)}</strong><div class="tiny">${dt.toLocaleString()} · ${escapeHtml(ev.notes||'')}</div></div>
+                         <div style="display:flex;gap:6px">
+                           <button class="btn-ghost" data-act="select">Select</button>
+                           <button class="btn-ghost" data-act="delete">Delete</button>
+                         </div>`;
+        div.querySelector('[data-act="select"]').addEventListener('click',()=>{ $('selectEvent').value=ev.id; $('selectEventForLineup').value=ev.id; renderAvailability(); });
+        div.querySelector('[data-act="delete"]').addEventListener('click',()=>{ if(!confirm('Delete this event?')) return; events=events.filter(e=>e.id!==ev.id); delete availability[ev.id]; save(LS_KEYS.EVENTS,events); save(LS_KEYS.AVAIL,availability); renderEvents(); renderEventSelectors(); renderAvailability(); });
+        eventsEl.appendChild(div);
+      });
+    }
+
+    function renderEventSelectors(){
+      [selectEvent, selectEventForLineup].forEach(sel=>{
+        sel.innerHTML='';
+        const opt = document.createElement('option'); opt.value=''; opt.textContent='-- select event --'; sel.appendChild(opt);
+        events.forEach(ev=>{ const o=document.createElement('option'); o.value=ev.id; o.textContent = ev.title + ' — ' + (new Date(ev.datetime)).toLocaleString(); sel.appendChild(o); });
+      });
+    }
+
+    // Availability management
+    function ensureEventAvail(evId){ if(!availability[evId]) availability[evId]={}; }
+    function setAvailability(evId,playerId,val){ ensureEventAvail(evId); if(val) availability[evId][playerId]=val; else delete availability[evId][playerId]; save(LS_KEYS.AVAIL,availability); renderAvailability(); }
+
+    function handleQuickAvailability(playerId,choice){ const evId = $('selectEvent').value; if(!evId) return alert('Select an event first (right panel)'); setAvailability(evId,playerId,choice); }
+
+    function renderAvailability(){
+      const evId = $('selectEvent').value;
+      availabilityList.innerHTML=''; availabilityStats.innerHTML='';
+      if(!evId){ availabilityList.innerHTML='<div class="tiny" style="color:var(--muted)">No event selected.</div>'; return; }
+      ensureEventAvail(evId);
+      const av = availability[evId] || {};
+      // stats
+      const counts = {yes:0,maybe:0,no:0}; roster.forEach(p=>{ const s=av[p.id]; if(s==='yes') counts.yes++; else if(s==='maybe') counts.maybe++; else if(s==='no') counts.no++; });
+      availabilityStats.innerHTML = `<div class="stat">Yes: ${counts.yes}</div><div class="stat">Maybe: ${counts.maybe}</div><div class="stat">No: ${counts.no}</div><div class="stat">Players: ${roster.length}</div>`;
+
+      roster.forEach(p=>{
+        const row=document.createElement('div'); row.className='player';
+        const sel = av[p.id] || '';
+        row.innerHTML = `<div><strong>${escapeHtml(p.name)}</strong><div class="tiny">${sel?('Response: '+sel.toUpperCase()):'No response'}</div></div>
+                         <div class="avail-buttons">
+                           <button class="avail y" data-act="yes">Y</button>
+                           <button class="avail m" data-act="maybe">M</button>
+                           <button class="avail n" data-act="no">N</button>
+                         </div>`;
+        row.querySelectorAll('.avail').forEach(b=>b.addEventListener('click',()=>{ setAvailability(evId,p.id,b.dataset.act); }));
+        availabilityList.appendChild(row);
+      });
+
+    }
+
+    // Lineup generator (simple)
+    function generateLineup(){ const evId = selectEventForLineup.value; if(!evId) return alert('Select an event for lineup'); const av = availability[evId] || {};
+      // take YES players
+      const yesPlayers = roster.filter(p=>av[p.id]==='yes');
+      if(!yesPlayers.length) return lineupOutput.textContent='No players marked YES for this event.';
+      const formation = $('formation').value; // e.g. 4-4-2
+      const slots = formationToSlots(formation);
+      // pick top N players (round robin or random)
+      const selected = yesPlayers.slice(0,slots.length);
+      // if not enough, fill with MAYBE
+      if(selected.length < slots.length){ const maybePlayers = roster.filter(p=>av[p.id]==='maybe' && !selected.find(s=>s.id===p.id)); const need = slots.length - selected.length; selected.push(...maybePlayers.slice(0,need)); }
+      // if still not enough, fill with NOs (last resort)
+      if(selected.length < slots.length){ const others = roster.filter(p=>!selected.find(s=>s.id===p.id)); selected.push(...others.slice(0, slots.length-selected.length)); }
+
+      // map selected to slots
+      const lineup = slots.map((pos,i)=>({position:pos,player: selected[i]?selected[i].name:'(unfilled)'}));
+      // stats
+      lineupStats.innerHTML = `<div class="stat">Formation: ${formation}</div><div class="stat">Selected: ${selected.length}</div><div class="stat">Required: ${slots.length}</div>`;
+      lineupOutput.textContent = lineup.map(l=>`${l.position.padEnd(12)} — ${l.player}`).join('\n');
+    }
+
+    function formationToSlots(f){ // naive mapping
+      // returns array of position strings
+      if(f==='4-4-2') return ['GK','LB','CB','CB','RB','LM','CM','CM','RM','ST','ST'];
+      if(f==='4-3-3') return ['GK','LB','CB','CB','RB','LM','CM','CM','RW','ST','LW'];
+      if(f==='3-5-2') return ['GK','CB','CB','CB','LM','CM','CM','CM','RM','ST','ST'];
+      return ['GK','DEF','DEF','DEF','MID','MID','MID','ATT','ATT'];
+    }
+
+    // Export CSV
+    function exportCSV(){ if(!roster.length) return alert('No players to export'); const rows = [['name']]; roster.forEach(p=>rows.push([p.name])); const csv = rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n'); const blob = new Blob([csv],{type:'text/csv'}); const url = URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='roster.csv'; a.click(); URL.revokeObjectURL(url); }
+
+    // Helpers
+    function escapeHtml(s){return String(s).replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+
+    // Wire up UI
+    $('addPlayer').addEventListener('click',()=>{ addPlayer($('playerName').value); $('playerName').value=''; });
+    $('resetRoster').addEventListener('click',resetRoster);
+    $('exportCSV').addEventListener('click',exportCSV);
+    $('createEvent').addEventListener('click',()=>createEvent($('evt-title').value,$('evt-datetime').value,$('evt-notes').value));
+    $('clearEvents').addEventListener('click',clearEvents);
+    $('selectEvent').addEventListener('change',renderAvailability);
+    $('refreshAvail').addEventListener('click',renderAvailability);
+    $('generateLineup').addEventListener('click',generateLineup);
+
+    // Initial render
+    renderRoster(); renderEvents(); renderEventSelectors(); renderAvailability();
+
+    // simple sample data if empty
+    (function seed(){ if(!roster.length){ const sample=['Alex','Ben','Chris','Daniel','Evan','Freddie','George','Hugo','Ivan','Jack','Ken']; roster = sample.map(n=>({id:uid(),name:n})); save(LS_KEYS.ROSTER,roster); renderRoster(); }
+      if(!events.length){ const tomorrow = new Date(Date.now()+24*3600*1000); const ev = {id:uid(),title:'Training — Tomorrow',datetime:new Date(tomorrow.getFullYear(),tomorrow.getMonth(),tomorrow.getDate(),19,0).toISOString().slice(0,16),notes:'Bring boots & water',created:Date.now()}; events=[ev]; save(LS_KEYS.EVENTS,events); renderEvents(); renderEventSelectors(); }
+    })();
+
+  </script>
+</body>
+</html>
